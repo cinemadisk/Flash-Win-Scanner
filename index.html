@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Scanner & Verification System</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --success-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); }
+    .container { max-width: 760px; margin: 0 auto; }
+    h1 { text-align: center; margin: 0 0 6px; font-size: 1.55rem; }
+    .subtitle { text-align: center; color: var(--muted); font-size: 0.88rem; margin: 0 0 18px; }
+    .card {
+      background: var(--card); padding: 18px; border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px;
+    }
+    .backup-banner {
+      display: none; background: var(--warn-bg); border: 1px solid var(--warn);
+      color: #92400e; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px;
+      font-size: 0.86rem; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .backup-banner.show { display: flex; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      flex: 1; padding: 12px; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); font-weight: 600; border-radius: 8px; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 14px; border: 1px solid var(--border); }
+    .status-box { padding: 15px; border-radius: 8px; margin-top: 14px; display: none; }
+    .status-box.verified { display: block; background: var(--success-bg); border: 2px solid var(--success); color: #14532d; }
+    .status-box.warning { display: block; background: var(--warn-bg); border: 2px solid var(--warn); color: #78350f; }
+    .status-box.unverified { display: block; background: var(--danger-bg); border: 2px solid var(--danger); color: #7f1d1d; }
+    .status-box.saved { display: block; background: #dbeafe; border: 2px solid var(--primary); color: #1e3a8a; }
+    .status-badge { font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }
+    .detail-row { font-size: 0.9rem; margin: 4px 0; word-break: break-all; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
+    input[type="text"], input[type="password"] {
+      width: 100%; padding: 9px 10px; border: 1px solid var(--border);
+      border-radius: 6px; margin-bottom: 10px; font-size: 0.9rem;
+    }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    button.btn { padding: 8px 13px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-secondary { background: #e5e7eb; color: var(--text); }
+    .sync-status { font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+    details summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); word-break: break-all; }
+    th { color: var(--muted); }
+    .empty-msg { text-align: center; color: var(--muted); padding: 18px 0; font-size: 0.9rem; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 0.85rem; color: var(--text); }
+    .checkbox-row input { width: auto; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>QR Scanner & Verification</h1>
+    <p class="subtitle">Offline IndexedDB storage with anti-duplicate check, backup alerts, and optional Backblaze B2 sync.</p>
+
+    <!-- Backup Reminder Banner -->
+    <div id="backupBanner" class="backup-banner">
+      <span id="backupBannerText">You have unsaved changes since your last backup file.</span>
+      <button class="btn btn-primary" onclick="exportRecords()">Export Backup Now</button>
+    </div>
+
+    <!-- Optional Backblaze B2 Cloud Backup -->
+    <div class="card">
+      <details id="b2Details">
+        <summary>⚙️ Optional: Backblaze B2 Backup (Saved on This Device Only)</summary>
+        <div style="margin-top: 12px;">
+          <label for="b2Endpoint">S3 Endpoint (e.g., https://s3.us-west-004.backblazeb2.com)</label>
+          <input type="text" id="b2Endpoint" placeholder="https://s3.us-west-004.backblazeb2.com" />
+
+          <label for="b2Bucket">Bucket Name</label>
+          <input type="text" id="b2Bucket" placeholder="my-qr-records" />
+
+          <label for="b2KeyId">Application Key ID (keyID)</label>
+          <input type="text" id="b2KeyId" placeholder="004xxxxxxxxxxxxx" />
+
+          <label for="b2AppKey">Application Key (applicationKey)</label>
+          <input type="password" id="b2AppKey" placeholder="K004xxxxxxxxxxxx" />
+
+          <div class="actions">
+            <button class="btn btn-primary" onclick="saveB2Config()">Save & Sync from B2</button>
+            <button class="btn btn-secondary" onclick="pullFromB2()">Pull from B2</button>
+            <button class="btn btn-secondary" onclick="pushToB2()">Push to B2</button>
+          </div>
+          <div id="syncStatus" class="sync-status">Running in local offline mode (IndexedDB).</div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Mode Switcher -->
+    <div class="tabs">
+      <button class="tab-btn active" id="modeSaveBtn" onclick="setMode('save')">1. Scan & Save QR</button>
+      <button class="tab-btn" id="modeVerifyBtn" onclick="setMode('verify')">2. Verify QR</button>
+    </div>
+
+    <!-- Scanner Card -->
+    <div class="card">
+      <div id="reader"></div>
+      <label for="manualNote">Optional Label / Owner Name (used when saving):</label>
+      <input type="text" id="manualNote" placeholder="e.g., Pass #101 - Customer Name" />
+      <div class="checkbox-row">
+        <input type="checkbox" id="flagDuplicates" checked />
+        <label for="flagDuplicates" style="margin: 0; font-weight: 500; color: var(--text);">
+          Warn if a QR code is scanned a second time in Verify Mode (helps catch copies)
+        </label>
+      </div>
+      <div id="resultBox" class="status-box"></div>
+    </div>
+
+    <!-- Records Card -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <h3 style="margin: 0;">Saved Records (<span id="recordCount">0</span>)</h3>
+        <div class="actions" style="margin-top: 0;">
+          <button class="btn btn-secondary" onclick="exportRecords()">Export JSON</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()">Import JSON</button>
+          <input type="file" id="importFile" accept=".json" style="display:none" onchange="importRecords(event)" />
+          <button class="btn btn-danger" onclick="clearAllRecords()">Clear All</button>
+        </div>
+      </div>
+      <div id="recordsContainer"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
+
+    const DB_NAME = "qr_verifier_db";
+    const STORE_NAME = "records";
+    const LEGACY_STORAGE_KEY = "qr_verification_records";
+    const B2_CONFIG_KEY = "qr_b2_config";
+    const UNBACKED_KEY = "qr_unbacked_changes";
+    const B2_FILENAME = "qr-records.json";
+
+    let db = null;
+    let recordsCache = [];
+    let currentMode = "save";
+    let lastScannedCode = "";
+    let lastScanTime = 0;
+
+    // --- IndexedDB Setup ---
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(STORE_NAME)) {
+            database.createObjectStore(STORE_NAME, { keyPath: "data" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbGetAll() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbReplaceAll(records) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        store.clear();
+        for (const r of records) store.put(r);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function idbPut(record) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function idbDelete(qrData) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(qrData);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    // --- Backup Reminder Tracking ---
+    function getUnbackedCount() {
+      return parseInt(localStorage.getItem(UNBACKED_KEY) || "0", 10);
+    }
+    function setUnbackedCount(n) {
+      localStorage.setItem(UNBACKED_KEY, String(n));
+      const banner = document.getElementById("backupBanner");
+      const text = document.getElementById("backupBannerText");
+      if (n >= 5) {
+        text.textContent = `Reminder: ${n} new/updated record(s) since your last JSON backup.`;
+        banner.classList.add("show");
+      } else {
+        banner.classList.remove("show");
+      }
+    }
+
+    // --- Backblaze B2 Helpers ---
+    function getB2Config() {
+      try { return JSON.parse(localStorage.getItem(B2_CONFIG_KEY)); }
+      catch { return null; }
+    }
+    function setSyncStatus(msg) {
+      document.getElementById("syncStatus").textContent = msg;
+    }
+    function createB2Client(cfg) {
+      const match = cfg.endpoint.match(/s3\.([^.]+)\.backblazeb2\.com/i);
+      return new AwsClient({
+        accessKeyId: cfg.keyId,
+        secretAccessKey: cfg.appKey,
+        service: "s3",
+        region: match ? match[1] : "us-west-004"
+      });
+    }
+    function getB2FileUrl(cfg) {
+      return `${cfg.endpoint.replace(/\/+$/, "")}/${cfg.bucket}/${B2_FILENAME}`;
+    }
+
+    window.saveB2Config = async function () {
+      const endpoint = document.getElementById("b2Endpoint").value.trim();
+      const bucket = document.getElementById("b2Bucket").value.trim();
+      const keyId = document.getElementById("b2KeyId").value.trim();
+      const appKey = document.getElementById("b2AppKey").value.trim();
+      if (!endpoint || !bucket || !keyId || !appKey) {
+        setSyncStatus("Please fill in all four Backblaze B2 fields.");
+        return;
+      }
+      localStorage.setItem(B2_CONFIG_KEY, JSON.stringify({ endpoint, bucket, keyId, appKey }));
+      setSyncStatus("Settings saved locally. Syncing with B2...");
+      await window.pullFromB2();
+    };
+
+    window.pullFromB2 = async function () {
+      const cfg = getB2Config();
+      if (!cfg) return;
+      try {
+        const res = await createB2Client(cfg).fetch(getB2FileUrl(cfg), { method: "GET" });
+        if (res.status === 404) {
+          setSyncStatus("Connected to B2. File qr-records.json will be created on your next save.");
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          recordsCache = data;
+          await idbReplaceAll(recordsCache);
+          renderRecords();
+          setUnbackedCount(0);
+          setSyncStatus(`Synced ${data.length} record(s) from Backblaze B2 at ${new Date().toLocaleTimeString()}.`);
+        }
+      } catch (err) {
+        setSyncStatus(`B2 Pull failed: ${err.message}. Check CORS rules and keys.`);
+      }
+    };
+
+    window.pushToB2 = async function () {
+      const cfg = getB2Config();
+      if (!cfg) return;
+      try {
+        const res = await createB2Client(cfg).fetch(getB2FileUrl(cfg), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(recordsCache, null, 2)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setUnbackedCount(0);
+        setSyncStatus(`Backed up ${recordsCache.length} record(s) to Backblaze B2 at ${new Date().toLocaleTimeString()}.`);
+      } catch (err) {
+        setSyncStatus(`B2 Push failed: ${err.message}. Data is still safely saved locally.`);
+      }
+    };
+
+    // --- Scanner Logic ---
+    window.setMode = function (mode) {
+      currentMode = mode;
+      document.getElementById("modeSaveBtn").classList.toggle("active", mode === "save");
+      document.getElementById("modeVerifyBtn").classList.toggle("active", mode === "verify");
+      const box = document.getElementById("resultBox");
+      box.className = "status-box";
+      box.innerHTML = "";
+    };
+
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastScannedCode && now - lastScanTime < 2000) return;
+      lastScannedCode = decodedText;
+      lastScanTime = now;
+
+      if (currentMode === "save") handleSaveQR(decodedText);
+      else handleVerifyQR(decodedText);
+    }
+
+    async function handleSaveQR(qrData) {
+      const existing = recordsCache.find(r => r.data === qrData);
+      const label = document.getElementById("manualNote").value.trim() || "No label";
+      const resultBox = document.getElementById("resultBox");
+
+      if (existing) {
+        resultBox.className = "status-box warning";
+        resultBox.innerHTML = `
+          <div class="status-badge">Already Saved</div>
+          <div class="detail-row"><strong>QR Data:</strong> ${escapeHtml(existing.data)}</div>
+          <div class="detail-row"><strong>Label:</strong> ${escapeHtml(existing.label)}</div>
+          <div class="detail-row"><strong>Saved On:</strong> ${existing.timestamp}</div>
+        `;
+        return;
+      }
+
+      const newRecord = {
+        data: qrData,
+        label,
+        timestamp: new Date().toLocaleString(),
+        verifyCount: 0,
+        lastVerifiedAt: null
+      };
+
+      recordsCache.unshift(newRecord);
+      await idbPut(newRecord);
+      document.getElementById("manualNote").value = "";
+      renderRecords();
+      setUnbackedCount(getUnbackedCount() + 1);
+
+      resultBox.className = "status-box saved";
+      resultBox.innerHTML = `
+        <div class="status-badge">Saved Successfully</div>
+        <div class="detail-row"><strong>QR Data:</strong> ${escapeHtml(newRecord.data)}</div>
+        <div class="detail-row"><strong>Label:</strong> ${escapeHtml(newRecord.label)}</div>
+        <div class="detail-row"><strong>Saved On:</strong> ${newRecord.timestamp}</div>
+      `;
+
+      if (getB2Config()) await window.pushToB2();
+    }
+
+    async function handleVerifyQR(qrData) {
+      const match = recordsCache.find(r => r.data === qrData);
+      const resultBox = document.getElementById("resultBox");
+      const flagDuplicates = document.getElementById("flagDuplicates").checked;
+
+      if (!match) {
+        resultBox.className = "status-box unverified";
+        resultBox.innerHTML = `
+          <div class="status-badge">❌ Un-Verified</div>
+          <div class="detail-row">No matching record found in the database.</div>
+          <div class="detail-row"><strong>Scanned QR Data:</strong> ${escapeHtml(qrData)}</div>
+        `;
+        return;
+      }
+
+      const alreadyVerified = (match.verifyCount || 0) > 0;
+      const previousTime = match.lastVerifiedAt;
+
+      match.verifyCount = (match.verifyCount || 0) + 1;
+      match.lastVerifiedAt = new Date().toLocaleString();
+      await idbPut(match);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+
+      if (alreadyVerified && flagDuplicates) {
+        resultBox.className = "status-box warning";
+        resultBox.innerHTML = `
+          <div class="status-badge">⚠️ Verified — Duplicate Scan Detected</div>
+          <div class="detail-row">This QR code was already verified <strong>${match.verifyCount - 1}</strong> time(s) before (last: ${previousTime}).</div>
+          <div class="detail-row"><strong>QR Data:</strong> ${escapeHtml(match.data)}</div>
+          <div class="detail-row"><strong>Label:</strong> ${escapeHtml(match.label)}</div>
+        `;
+      } else {
+        resultBox.className = "status-box verified";
+        resultBox.innerHTML = `
+          <div class="status-badge">✅ Verified</div>
+          <div class="detail-row"><strong>Match Found!</strong></div>
+          <div class="detail-row"><strong>QR Data:</strong> ${escapeHtml(match.data)}</div>
+          <div class="detail-row"><strong>Label:</strong> ${escapeHtml(match.label)}</div>
+          <div class="detail-row"><strong>Originally Saved:</strong> ${match.timestamp}</div>
+        `;
+      }
+    }
+
+    // --- Record Actions ---
+    window.deleteRecord = async function (index) {
+      const removed = recordsCache.splice(index, 1)[0];
+      if (removed) await idbDelete(removed.data);
+      renderRecords();
+      setUnbackedCount(getUnbackedCount() + 1);
+      if (getB2Config()) await window.pushToB2();
+    };
+
+    window.clearAllRecords = async function () {
+      if (!confirm("Are you sure you want to delete all saved QR records?")) return;
+      recordsCache = [];
+      await idbReplaceAll([]);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+    };
+
+    window.exportRecords = function () {
+      const blob = new Blob([JSON.stringify(recordsCache, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = B2_FILENAME;
+      a.click();
+      URL.revokeObjectURL(url);
+      setUnbackedCount(0);
+    };
+
+    window.importRecords = function (event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function (e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (Array.isArray(imported)) {
+            recordsCache = imported;
+            await idbReplaceAll(recordsCache);
+            renderRecords();
+            setUnbackedCount(0);
+            if (getB2Config()) await window.pushToB2();
+            alert(`Imported ${imported.length} records successfully.`);
+          } else {
+            alert("Invalid JSON format.");
+          }
+        } catch {
+          alert("Could not parse JSON file.");
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    };
+
+    function renderRecords() {
+      document.getElementById("recordCount").textContent = recordsCache.length;
+      const container = document.getElementById("recordsContainer");
+      if (recordsCache.length === 0) {
+        container.innerHTML = `<div class="empty-msg">No records saved yet.</div>`;
+        return;
+      }
+      const rows = recordsCache.map((r, i) => `
+        <tr>
+          <td>${escapeHtml(r.data)}</td>
+          <td>${escapeHtml(r.label)}</td>
+          <td>${r.timestamp}</td>
+          <td>${r.verifyCount || 0}</td>
+          <td><button class="btn btn-danger" style="padding:4px 8px;font-size:0.78rem;" onclick="deleteRecord(${i})">Delete</button></td>
+        </tr>
+      `).join("");
+      container.innerHTML = `
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>QR Details</th><th>Label</th><th>Saved</th><th>Checks</th><th>Action</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // --- Boot ---
+    async function init() {
+      db = await openDB();
+      recordsCache = await idbGetAll();
+
+      // One-time migration from legacy localStorage version if present
+      if (recordsCache.length === 0) {
+        try {
+          const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY));
+          if (Array.isArray(legacy) && legacy.length > 0) {
+            recordsCache = legacy.map(r => ({
+              ...r,
+              verifyCount: r.verifyCount || 0,
+              lastVerifiedAt: r.lastVerifiedAt || null
+            }));
+            await idbReplaceAll(recordsCache);
+          }
+        } catch {}
+      }
+
+      renderRecords();
+      setUnbackedCount(getUnbackedCount());
+
+      // Load saved B2 config & auto-pull if configured
+      const savedCfg = getB2Config();
+      if (savedCfg) {
+        document.getElementById("b2Endpoint").value = savedCfg.endpoint;
+        document.getElementById("b2Bucket").value = savedCfg.bucket;
+        document.getElementById("b2KeyId").value = savedCfg.keyId;
+        document.getElementById("b2AppKey").value = savedCfg.appKey;
+        window.pullFromB2();
+      }
+
+      const html5QrcodeScanner = new Html5QrcodeScanner(
+        "reader",
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        false
+      );
+      html5QrcodeScanner.render(onScanSuccess);
+    }
+
+    init();
+  </script>
+</body>
+</html>
