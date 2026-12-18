@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lottery Ticket Generator & Private Verifier</title>
+  <!-- QR Scanner -->
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <!-- QR Generator -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- HTML to Image (for downloading full Lottery Ticket PNG) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --success-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); }
+    .container { max-width: 780px; margin: 0 auto; }
+    h1 { text-align: center; margin: 0 0 6px; font-size: 1.55rem; }
+    .subtitle { text-align: center; color: var(--muted); font-size: 0.88rem; margin: 0 0 18px; }
+    .card {
+      background: var(--card); padding: 18px; border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px;
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      flex: 1; padding: 12px; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); font-weight: 600; border-radius: 8px; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    label { display: block; font-size: 0.82rem; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="password"], input[type="date"], input[type="number"] {
+      width: 100%; padding: 10px; border: 1px solid var(--border);
+      border-radius: 6px; margin-bottom: 12px; font-size: 0.92rem;
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .input-with-btn { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
+    .input-with-btn input { margin-bottom: 0; flex: 1; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    button.btn { padding: 9px 14px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.86rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-secondary { background: #e5e7eb; color: var(--text); }
+    .btn-success { background: var(--success); color: #fff; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 14px; border: 1px solid var(--border); }
+    .status-box { padding: 15px; border-radius: 8px; margin-top: 14px; display: none; }
+    .status-box.verified { display: block; background: var(--success-bg); border: 2px solid var(--success); color: #14532d; }
+    .status-box.warning { display: block; background: var(--warn-bg); border: 2px solid var(--warn); color: #78350f; }
+    .status-box.unverified { display: block; background: var(--danger-bg); border: 2px solid var(--danger); color: #7f1d1d; }
+    .status-badge { font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }
+    .detail-row { font-size: 0.92rem; margin: 4px 0; word-break: break-all; }
+
+    /* Printable Lottery Ticket Card */
+    .ticket-wrapper { display: none; margin-top: 18px; text-align: center; }
+    .ticket-wrapper.show { display: block; }
+    #lotteryTicket {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      max-width: 560px;
+      margin: 0 auto 12px;
+      padding: 20px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 60%, #1d4ed8 100%);
+      color: #ffffff;
+      border: 3px dashed #facc15;
+      box-shadow: 0 8px 20px rgba(30, 58, 138, 0.25);
+      gap: 16px;
+    }
+    .ticket-left { flex: 1; }
+    .ticket-title { font-size: 1.15rem; font-weight: 800; color: #facc15; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .ticket-number { font-size: 1.45rem; font-weight: 900; letter-spacing: 1px; margin-bottom: 10px; background: rgba(255,255,255,0.14); padding: 6px 10px; border-radius: 6px; display: inline-block; }
+    .ticket-meta { font-size: 0.88rem; line-height: 1.5; color: #e0e7ff; }
+    .ticket-right {
+      background: #ffffff;
+      padding: 10px;
+      border-radius: 10px;
+      text-align: center;
+      min-width: 140px;
+    }
+    .ticket-qr-label { font-size: 0.7rem; font-weight: 700; color: #1e3a8a; margin-top: 4px; text-transform: uppercase; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); word-break: break-all; }
+    th { color: var(--muted); }
+    .empty-msg { text-align: center; color: var(--muted); padding: 18px 0; font-size: 0.9rem; }
+    .hidden { display: none; }
+    details summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
+    .sync-status { font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+    @media (max-width: 540px) {
+      .row-2 { grid-template-columns: 1fr; }
+      #lotteryTicket { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Lottery Ticket Generator & Verifier</h1>
+    <p class="subtitle">Generate full Lottery Tickets with Public QR. Payment ID stays private in your Owner Scanner.</p>
+
+    <!-- Optional Backblaze B2 Sync -->
+    <div class="card">
+      <details>
+        <summary>⚙️ Optional: Backblaze B2 Backup (Saved on This Device Only)</summary>
+        <div style="margin-top: 12px;">
+          <label for="b2Endpoint">S3 Endpoint</label>
+          <input type="text" id="b2Endpoint" placeholder="https://s3.us-west-004.backblazeb2.com" />
+          <label for="b2Bucket">Bucket Name</label>
+          <input type="text" id="b2Bucket" placeholder="my-ticket-records" />
+          <label for="b2KeyId">Application Key ID</label>
+          <input type="text" id="b2KeyId" placeholder="004xxxxxxxxxxxxx" />
+          <label for="b2AppKey">Application Key</label>
+          <input type="password" id="b2AppKey" placeholder="K004xxxxxxxxxxxx" />
+          <div class="actions">
+            <button class="btn btn-primary" onclick="saveB2Config()">Save & Pull from B2</button>
+            <button class="btn btn-secondary" onclick="pullFromB2()">Pull</button>
+            <button class="btn btn-secondary" onclick="pushToB2()">Push</button>
+          </div>
+          <div id="syncStatus" class="sync-status">Offline mode (IndexedDB).</div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" id="tabIssue" onclick="switchTab('issue')">1. Generate Lottery Ticket</button>
+      <button class="tab-btn" id="tabVerify" onclick="switchTab('verify')">2. Verify Ticket (Owner Scan)</button>
+    </div>
+
+    <!-- Issue & Generate Ticket Panel -->
+    <div id="issuePanel" class="card">
+      <div class="row-2">
+        <div>
+          <label for="eventTitle">Lottery / Draw Name</label>
+          <input type="text" id="eventTitle" value="Lucky Draw 2026" placeholder="e.g., Lucky Draw 2026" />
+        </div>
+        <div>
+          <label for="drawDate">Draw Date (Optional)</label>
+          <input type="date" id="drawDate" />
+        </div>
+      </div>
+
+      <label for="ticketNo">Lottery Ticket Number *</label>
+      <div class="input-with-btn">
+        <input type="text" id="ticketNo" placeholder="e.g., LOT-0001" />
+        <button type="button" class="btn btn-secondary" onclick="autoGenerateTicketNo()">🎲 Auto Generate</button>
+      </div>
+
+      <div class="row-2">
+        <div>
+          <label for="buyerName">Buyer Name *</label>
+          <input type="text" id="buyerName" placeholder="e.g., Ramesh Kumar" />
+        </div>
+        <div>
+          <label for="ticketPrice">Ticket Price (Optional)</label>
+          <input type="text" id="ticketPrice" placeholder="e.g., ₹100" />
+        </div>
+      </div>
+
+      <label for="buyerInfo">Phone / Basic Info (Shown in Public QR)</label>
+      <input type="text" id="buyerInfo" placeholder="e.g., +91 98XXXXXX10" />
+
+      <label for="paymentId">Payment ID * (PRIVATE — NOT on ticket or QR code)</label>
+      <input type="text" id="paymentId" placeholder="e.g., UPI Ref / TXN123456789" />
+
+      <div class="actions">
+        <button class="btn btn-primary" onclick="issueTicket()">Generate Lottery Ticket & Save</button>
+      </div>
+
+      <!-- Generated Lottery Ticket Preview -->
+      <div id="ticketWrapper" class="ticket-wrapper">
+        <div id="lotteryTicket">
+          <div class="ticket-left">
+            <div class="ticket-title" id="cardEventTitle">LUCKY DRAW 2026</div>
+            <div class="ticket-number" id="cardTicketNo">LOT-0001</div>
+            <div class="ticket-meta" id="cardMeta"></div>
+          </div>
+          <div class="ticket-right">
+            <div id="qrcode"></div>
+            <div class="ticket-qr-label">Scan to View Ticket</div>
+          </div>
+        </div>
+        <div class="actions" style="justify-content: center;">
+          <button class="btn btn-success" onclick="downloadTicketPNG()">Download Full Ticket (PNG)</button>
+          <button class="btn btn-secondary" onclick="downloadQROnly()">Download QR Only</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Verify Panel -->
+    <div id="verifyPanel" class="card hidden">
+      <div id="reader"></div>
+      <div id="resultBox" class="status-box"></div>
+    </div>
+
+    <!-- Owner Records Table -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <h3 style="margin: 0;">Owner Private Records (<span id="recordCount">0</span>)</h3>
+        <div class="actions" style="margin-top: 0;">
+          <button class="btn btn-secondary" onclick="exportRecords()">Export JSON</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()">Import JSON</button>
+          <input type="file" id="importFile" accept=".json" style="display:none" onchange="importRecords(event)" />
+          <button class="btn btn-danger" onclick="clearAllRecords()">Clear All</button>
+        </div>
+      </div>
+      <div id="recordsContainer"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
+
+    const DB_NAME = "ticket_issuer_db";
+    const STORE_NAME = "tickets";
+    const B2_CONFIG_KEY = "ticket_b2_config";
+    const B2_FILENAME = "ticket-records.json";
+
+    let db = null;
+    let recordsCache = [];
+    let scanner = null;
+    let scannerStarted = false;
+    let lastScanned = "";
+    let lastScanTime = 0;
+    let lastGeneratedTicketNo = "LOT-0001";
+
+    // --- IndexedDB ---
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains(STORE_NAME)) {
+            d.createObjectStore(STORE_NAME, { keyPath: "ticketId" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    function idbGetAll() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    function idbPut(rec) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(rec);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    function idbReplaceAll(recs) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const st = tx.objectStore(STORE_NAME);
+        st.clear();
+        for (const r of recs) st.put(r);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    function idbDelete(id) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    // --- Auto-Generate Sequential Ticket Number ---
+    window.autoGenerateTicketNo = function () {
+      const nextNum = recordsCache.length + 1;
+      let candidate = `LOT-${String(nextNum).padStart(4, "0")}`;
+      let counter = nextNum;
+      while (recordsCache.some(r => r.ticketNo.toUpperCase() === candidate.toUpperCase())) {
+        counter++;
+        candidate = `LOT-${String(counter).padStart(4, "0")}`;
+      }
+      document.getElementById("ticketNo").value = candidate;
+    };
+
+    // --- Backblaze B2 ---
+    function getB2Config() {
+      try { return JSON.parse(localStorage.getItem(B2_CONFIG_KEY)); }
+      catch { return null; }
+    }
+    function setSyncStatus(msg) {
+      document.getElementById("syncStatus").textContent = msg;
+    }
+    function createB2Client(cfg) {
+      const m = cfg.endpoint.match(/s3\.([^.]+)\.backblazeb2\.com/i);
+      return new AwsClient({
+        accessKeyId: cfg.keyId,
+        secretAccessKey: cfg.appKey,
+        service: "s3",
+        region: m ? m[1] : "us-west-004"
+      });
+    }
+    function getB2Url(cfg) {
+      return `${cfg.endpoint.replace(/\/+$/, "")}/${cfg.bucket}/${B2_FILENAME}`;
+    }
+    window.saveB2Config = async function () {
+      const endpoint = document.getElementById("b2Endpoint").value.trim();
+      const bucket = document.getElementById("b2Bucket").value.trim();
+      const keyId = document.getElementById("b2KeyId").value.trim();
+      const appKey = document.getElementById("b2AppKey").value.trim();
+      if (!endpoint || !bucket || !keyId || !appKey) {
+        setSyncStatus("Fill in all four Backblaze B2 fields.");
+        return;
+      }
+      localStorage.setItem(B2_CONFIG_KEY, JSON.stringify({ endpoint, bucket, keyId, appKey }));
+      await window.pullFromB2();
+    };
+    window.pullFromB2 = async function () {
+      const cfg = getB2Config();
+      if (!cfg) return;
+      try {
+        const res = await createB2Client(cfg).fetch(getB2Url(cfg), { method: "GET" });
+        if (res.status === 404) {
+          setSyncStatus("Connected to B2. File will be created on your first ticket.");
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          recordsCache = data;
+          await idbReplaceAll(recordsCache);
+          renderRecords();
+          setSyncStatus(`Synced ${data.length} ticket(s) from B2.`);
+        }
+      } catch (e) {
+        setSyncStatus(`B2 Pull failed: ${e.message}`);
+      }
+    };
+    window.pushToB2 = async function () {
+      const cfg = getB2Config();
+      if (!cfg) return;
+      try {
+        const res = await createB2Client(cfg).fetch(getB2Url(cfg), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(recordsCache, null, 2)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setSyncStatus(`Backed up ${recordsCache.length} ticket(s) to B2 at ${new Date().toLocaleTimeString()}.`);
+      } catch (e) {
+        setSyncStatus(`B2 Push failed: ${e.message} (saved locally).`);
+      }
+    };
+
+    // --- Tab Switching ---
+    window.switchTab = function (tab) {
+      const isIssue = tab === "issue";
+      document.getElementById("tabIssue").classList.toggle("active", isIssue);
+      document.getElementById("tabVerify").classList.toggle("active", !isIssue);
+      document.getElementById("issuePanel").classList.toggle("hidden", !isIssue);
+      document.getElementById("verifyPanel").classList.toggle("hidden", isIssue);
+
+      if (!isIssue && !scannerStarted) {
+        scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: { width: 240, height: 240 } }, false);
+        scanner.render(onScanSuccess);
+        scannerStarted = true;
+      }
+    };
+
+    // --- Issue & Generate Ticket ---
+    window.issueTicket = async function () {
+      const eventTitle = document.getElementById("eventTitle").value.trim() || "Lucky Draw 2026";
+      const drawDate = document.getElementById("drawDate").value.trim();
+      let ticketNo = document.getElementById("ticketNo").value.trim();
+      const buyerName = document.getElementById("buyerName").value.trim();
+      const ticketPrice = document.getElementById("ticketPrice").value.trim();
+      const buyerInfo = document.getElementById("buyerInfo").value.trim();
+      const paymentId = document.getElementById("paymentId").value.trim();
+
+      if (!ticketNo) {
+        window.autoGenerateTicketNo();
+        ticketNo = document.getElementById("ticketNo").value.trim();
+      }
+      if (!buyerName || !paymentId) {
+        alert("Please enter Buyer Name and Payment ID.");
+        return;
+      }
+
+      if (recordsCache.some(r => r.ticketNo.toUpperCase() === ticketNo.toUpperCase())) {
+        alert(`Ticket Number "${ticketNo}" already exists! Click Auto Generate for a new number.`);
+        return;
+      }
+
+      const ticketId = `ID-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+
+      // Public payload inside QR (NO Payment ID!)
+      const publicPayload = [
+        `TicketID: ${ticketId}`,
+        `Draw: ${eventTitle}`,
+        `TicketNo: ${ticketNo}`,
+        `Buyer: ${buyerName}`,
+        ticketPrice ? `Price: ${ticketPrice}` : null,
+        drawDate ? `DrawDate: ${drawDate}` : null,
+        buyerInfo ? `Info: ${buyerInfo}` : null
+      ].filter(Boolean).join("\n");
+
+      // Private record stored ONLY in owner database
+      const privateRecord = {
+        ticketId,
+        eventTitle,
+        ticketNo,
+        buyerName,
+        ticketPrice: ticketPrice || "-",
+        drawDate: drawDate || "-",
+        buyerInfo: buyerInfo || "-",
+        paymentId,
+        issuedAt: new Date().toLocaleString(),
+        verifyCount: 0,
+        lastVerifiedAt: null
+      };
+
+      recordsCache.unshift(privateRecord);
+      await idbPut(privateRecord);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+
+      // Render Lottery Ticket Card
+      lastGeneratedTicketNo = ticketNo;
+      document.getElementById("cardEventTitle").textContent = eventTitle;
+      document.getElementById("cardTicketNo").textContent = ticketNo;
+      document.getElementById("cardMeta").innerHTML = `
+        <div><strong>Buyer:</strong> ${escapeHtml(buyerName)}</div>
+        ${buyerInfo ? `<div><strong>Info:</strong> ${escapeHtml(buyerInfo)}</div>` : ""}
+        ${ticketPrice ? `<div><strong>Price:</strong> ${escapeHtml(ticketPrice)}</div>` : ""}
+        ${drawDate ? `<div><strong>Draw Date:</strong> ${escapeHtml(drawDate)}</div>` : ""}
+        <div style="font-size:0.75rem; margin-top:6px; opacity:0.85;">ID: ${ticketId}</div>
+      `;
+
+      const qrDiv = document.getElementById("qrcode");
+      qrDiv.innerHTML = "";
+      new QRCode(qrDiv, { text: publicPayload, width: 120, height: 120 });
+
+      document.getElementById("ticketWrapper").classList.add("show");
+
+      // Clear buyer-specific fields and prepare next ticket number
+      document.getElementById("buyerName").value = "";
+      document.getElementById("buyerInfo").value = "";
+      document.getElementById("paymentId").value = "";
+      window.autoGenerateTicketNo();
+    };
+
+    window.downloadTicketPNG = async function () {
+      const ticketEl = document.getElementById("lotteryTicket");
+      const canvas = await html2canvas(ticketEl, { scale: 2, backgroundColor: null });
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `${lastGeneratedTicketNo}.png`;
+      a.click();
+    };
+
+    window.downloadQROnly = function () {
+      const canvas = document.querySelector("#qrcode canvas");
+      if (!canvas) return;
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `${lastGeneratedTicketNo}-qr.png`;
+      a.click();
+    };
+
+    // --- Owner Verify Scan ---
+    async function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastScanned && now - lastScanTime < 2000) return;
+      lastScanned = decodedText;
+      lastScanTime = now;
+
+      const box = document.getElementById("resultBox");
+      const matchId = decodedText.match(/TicketID:\s*([^\s\n]+)/i);
+      const scannedTicketId = matchId ? matchId[1].trim() : null;
+      const record = scannedTicketId
+        ? recordsCache.find(r => r.ticketId === scannedTicketId)
+        : null;
+
+      if (!record) {
+        box.className = "status-box unverified";
+        box.innerHTML = `
+          <div class="status-badge">❌ Un-Verified / Fake Ticket</div>
+          <div class="detail-row">No matching record found in owner database.</div>
+          <div class="detail-row"><strong>Scanned Text:</strong> ${escapeHtml(decodedText)}</div>
+        `;
+        return;
+      }
+
+      const alreadyVerified = (record.verifyCount || 0) > 0;
+      const prevTime = record.lastVerifiedAt;
+      record.verifyCount = (record.verifyCount || 0) + 1;
+      record.lastVerifiedAt = new Date().toLocaleString();
+      await idbPut(record);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+
+      if (alreadyVerified) {
+        box.className = "status-box warning";
+        box.innerHTML = `
+          <div class="status-badge">⚠️ Verified — Already Scanned Earlier</div>
+          <div class="detail-row"><strong>Ticket No:</strong> ${escapeHtml(record.ticketNo)}</div>
+          <div class="detail-row"><strong>Buyer:</strong> ${escapeHtml(record.buyerName)}</div>
+          <div class="detail-row"><strong>🔐 Private Payment ID:</strong> <strong>${escapeHtml(record.paymentId)}</strong></div>
+          <div class="detail-row">Previously verified: ${prevTime} (Total checks: ${record.verifyCount})</div>
+        `;
+      } else {
+        box.className = "status-box verified";
+        box.innerHTML = `
+          <div class="status-badge">✅ Verified (Original Ticket)</div>
+          <div class="detail-row"><strong>Ticket No:</strong> ${escapeHtml(record.ticketNo)}</div>
+          <div class="detail-row"><strong>Buyer:</strong> ${escapeHtml(record.buyerName)}</div>
+          <div class="detail-row"><strong>Price:</strong> ${escapeHtml(record.ticketPrice)}</div>
+          <div class="detail-row"><strong>🔐 Private Payment ID:</strong> <strong>${escapeHtml(record.paymentId)}</strong></div>
+          <div class="detail-row"><strong>Issued On:</strong> ${record.issuedAt}</div>
+        `;
+      }
+    }
+
+    // --- Records Management ---
+    window.deleteRecord = async function (index) {
+      const removed = recordsCache.splice(index, 1)[0];
+      if (removed) await idbDelete(removed.ticketId);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+    };
+    window.clearAllRecords = async function () {
+      if (!confirm("Delete ALL ticket records?")) return;
+      recordsCache = [];
+      await idbReplaceAll([]);
+      renderRecords();
+      if (getB2Config()) await window.pushToB2();
+    };
+    window.exportRecords = function () {
+      const blob = new Blob([JSON.stringify(recordsCache, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = B2_FILENAME;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    window.importRecords = function (event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (Array.isArray(imported)) {
+            recordsCache = imported;
+            await idbReplaceAll(recordsCache);
+            renderRecords();
+            if (getB2Config()) await window.pushToB2();
+            alert(`Imported ${imported.length} tickets.`);
+          }
+        } catch {
+          alert("Invalid JSON file.");
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    };
+
+    function renderRecords() {
+      document.getElementById("recordCount").textContent = recordsCache.length;
+      const c = document.getElementById("recordsContainer");
+      if (recordsCache.length === 0) {
+        c.innerHTML = `<div class="empty-msg">No tickets issued yet.</div>`;
+        return;
+      }
+      const rows = recordsCache.map((r, i) => `
+        <tr>
+          <td><strong>${escapeHtml(r.ticketNo)}</strong></td>
+          <td>${escapeHtml(r.buyerName)}</td>
+          <td><strong>${escapeHtml(r.paymentId)}</strong></td>
+          <td>${r.verifyCount || 0}</td>
+          <td><button class="btn btn-danger" style="padding:4px 8px;font-size:0.78rem;" onclick="deleteRecord(${i})">Delete</button></td>
+        </tr>
+      `).join("");
+      c.innerHTML = `
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Ticket No</th><th>Buyer</th><th>Payment ID (Private)</th><th>Checks</th><th>Action</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function escapeHtml(text) {
+      const d = document.createElement("div");
+      d.textContent = text;
+      return d.innerHTML;
+    }
+
+    async function init() {
+      db = await openDB();
+      recordsCache = await idbGetAll();
+      renderRecords();
+      window.autoGenerateTicketNo();
+
+      const cfg = getB2Config();
+      if (cfg) {
+        document.getElementById("b2Endpoint").value = cfg.endpoint;
+        document.getElementById("b2Bucket").value = cfg.bucket;
+        document.getElementById("b2KeyId").value = cfg.keyId;
+        document.getElementById("b2AppKey").value = cfg.appKey;
+        window.pullFromB2();
+      }
+    }
+    init();
+  </script>
+</body>
+</html>
